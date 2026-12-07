@@ -33,11 +33,15 @@ Toàn bộ cấu hình nằm trong `Gam106.Api/appsettings.json`:
 ```json
 {
   "ConnectionStrings": {
-    "Default": "Server=127.0.0.1;Port=3306;Database=Gam106Guild;User=...;Password=...;"
+    "Default": "Server=127.0.0.1;Port=3307;Database=Gam106Guild;User=gam106_dev;Password=CHANGE_ME;"
   },
-  "Jwt": { "Key": "..." }
+  "Jwt": { "Key": "CHANGE_ME_32_CHARS_MINIMUM_SIGNING_KEY" }
 }
 ```
+
+> 📌 **Cổng MySQL:** giá trị mặc định trong repo là `3307` (instance dev riêng của máy tác giả).
+> Nếu MySQL của bạn chạy cổng mặc định `3306`, chỉ cần sửa `Port=3306` trong `appsettings.json`
+> hoặc override bằng biến môi trường như hướng dẫn bên dưới.
 
 > ⚠️ **Giá trị trong repo chỉ dùng cho môi trường dev.** Đây là connection string và khóa ký JWT mẫu, **không phải secret thật**. Khi triển khai thật, hãy override bằng biến môi trường (không sửa file và không commit):
 >

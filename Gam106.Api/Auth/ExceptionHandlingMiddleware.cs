@@ -28,6 +28,6 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
         context.Response.Clear();
         context.Response.StatusCode = statusCode;
         context.Response.ContentType = "application/json; charset=utf-8";
-        await context.Response.WriteAsync(JsonSerializer.Serialize(new { message }));
+        await context.Response.WriteAsync(JsonSerializer.Serialize(new { message }, JsonDefaults.Response));
     }
 }

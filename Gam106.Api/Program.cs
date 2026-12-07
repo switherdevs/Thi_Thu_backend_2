@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Gam106.Api.Auth;
+using Gam106.Api.Common;
 using Gam106.Api.Data;
 using Gam106.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -12,17 +13,41 @@ using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        // Emit Vietnamese diacritics as readable UTF-8 instead of \uXXXX escapes.
+        options.JsonSerializerOptions.Encoder = JsonDefaults.Response.Encoder;
+    })
+    .ConfigureApiBehaviorOptions(options =>
 {
-    // All validation errors -> {"message": "..."} in Vietnamese, never ProblemDetails.
+    // All binding/validation errors -> {"message": "..."} in Vietnamese, never ProblemDetails.
+    // The raw framework messages are English ("The req field is required.", "The value
+    // 'abc' is not valid.", ...), so they are mapped to fixed Vietnamese text instead of
+    // being passed through.
     options.InvalidModelStateResponseFactory = context =>
     {
-        var message = context.ModelState.Values
-            .SelectMany(v => v.Errors)
-            .Select(e => e.ErrorMessage)
-            .FirstOrDefault(m => !string.IsNullOrWhiteSpace(m)) ?? "Dữ liệu không hợp lệ.";
+        var entries = context.ModelState
+            .Where(kv => kv.Value is { Errors.Count: > 0 })
+            .ToList();
+
+        var isJsonError = entries.Any(kv => kv.Key is "$" or "");
+        var isMissingField = entries.Any(kv => kv.Value!.Errors
+            .Any(e => e.ErrorMessage.Contains("is required", StringComparison.OrdinalIgnoreCase)));
+
+        var message = isJsonError
+            ? "Dữ liệu JSON không hợp lệ hoặc sai định dạng."
+            : isMissingField
+                ? "Thiếu dữ liệu bắt buộc trong yêu cầu."
+                : "Dữ liệu gửi lên không hợp lệ.";
+
         return new BadRequestObjectResult(new { message });
     };
+
+    // Without this, framework-generated client errors (415 Unsupported Media Type, etc.)
+    // are converted to RFC 7807 ProblemDetails with English titles. Suppressing the
+    // mapping lets UseStatusCodePages below write {"message": "..."} instead.
+    options.SuppressMapClientErrors = true;
 });
 
 builder.Services.AddDbContext<AppDbContext>(options =>
@@ -115,7 +140,7 @@ app.UseStatusCodePages(async context =>
         _ => "Yêu cầu không hợp lệ."
     };
     response.ContentType = "application/json; charset=utf-8";
-    await response.WriteAsync(JsonSerializer.Serialize(new { message }));
+    await response.WriteAsync(JsonSerializer.Serialize(new { message }, JsonDefaults.Response));
 });
 
 app.UseSwagger();

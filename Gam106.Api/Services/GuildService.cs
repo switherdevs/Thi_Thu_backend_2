@@ -120,9 +120,11 @@ public class GuildService(AppDbContext db)
             throw ApiException.Conflict("Bạn đã có bang.");
         if (await db.GuildMembers.CountAsync(m => m.GuildId == guildId) >= guild.MaxMembers)
             throw ApiException.Conflict("Bang đã đủ người.");
+        // Spec: blocked while the player already has ANY pending request, not only
+        // a pending request against this same guild.
         if (await db.JoinRequests.AnyAsync(r => r.PlayerId == player.PlayerId
-                && r.GuildId == guildId && r.Status == RequestStatus.Pending))
-            throw ApiException.Conflict("Bạn đã có đơn chờ duyệt vào bang này.");
+                && r.Status == RequestStatus.Pending))
+            throw ApiException.Conflict("Bạn đang có một đơn xin gia nhập chờ duyệt.");
 
         var request = new JoinRequest
         {
@@ -322,9 +324,9 @@ public class GuildService(AppDbContext db)
         var guild = await db.Guilds.FirstAsync(g => g.GuildId == guildId);
         var memberCount = await db.GuildMembers.CountAsync(m => m.GuildId == guildId);
 
-        var name = (req.GuildName ?? "").Trim();
-        if (name.Length == 0)
-            throw ApiException.BadRequest("Tên bang không được để trống.");
+        // Both fields are optional so the client can update just the name or just
+        // MaxMembers; an omitted field keeps its current value.
+        var name = string.IsNullOrWhiteSpace(req.GuildName) ? guild.GuildName : req.GuildName.Trim();
         if (name.Length > 50)
             throw ApiException.BadRequest("Tên bang tối đa 50 ký tự.");
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gam106.Api.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 
@@ -23,7 +24,7 @@ public class JsonAuthorizationResultHandler : IAuthorizationMiddlewareResultHand
 
             context.Response.StatusCode = status;
             context.Response.ContentType = "application/json; charset=utf-8";
-            await context.Response.WriteAsync(JsonSerializer.Serialize(new { message }));
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new { message }, JsonDefaults.Response));
             return;
         }
 
