@@ -14,11 +14,14 @@ using Microsoft.OpenApi;
 var builder = WebApplication.CreateBuilder(args);
 
 // Local, git-ignored override for real credentials (appsettings.Local.json is in .gitignore).
-// Re-adding the environment variables afterwards keeps their usual precedence, so
+// Precedence, lowest to highest:
 //   appsettings.json  <  appsettings.Local.json  <  environment variables  <  command line.
+// AddCommandLine is re-added last because CreateBuilder registered it before these providers,
+// so without it env vars would silently outrank an explicit --ConnectionStrings:Default.
 builder.Configuration
-    .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false)
-    .AddEnvironmentVariables();
+    .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true)
+    .AddEnvironmentVariables()
+    .AddCommandLine(args);
 
 builder.Services.AddControllers()
     .AddJsonOptions(options =>

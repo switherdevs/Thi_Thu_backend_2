@@ -42,7 +42,10 @@ Khi chạy, ứng dụng đọc thêm (theo thứ tự ưu tiên tăng dần):
 1. `appsettings.json`
 2. `appsettings.Local.json` — **đã bị `.gitignore` bỏ qua**, dùng cho máy dev
 3. **Biến môi trường** (`ConnectionStrings__Default`, `Jwt__Key`)
-4. Tham số dòng lệnh
+4. **Tham số dòng lệnh** (`--ConnectionStrings:Default=...`)
+
+> 📝 Sửa `appsettings.Local.json` khi app đang chạy sẽ **có hiệu lực ngay** (hot reload),
+> không cần khởi động lại.
 
 Chọn **một** trong hai cách sau để cấu hình máy dev:
 
