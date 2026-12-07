@@ -12,6 +12,12 @@ public partial class AuthService(AppDbContext db, TokenService tokens)
     [GeneratedRegex("^[A-Za-z0-9]{4,20}$")]
     private static partial Regex UsernamePattern();
 
+    /// <summary>
+    /// Real PBKDF2 hash used as a decoy when the username does not exist, so login
+    /// spends the same work either way and response timing cannot enumerate accounts.
+    /// </summary>
+    private static readonly string DummyHash = PasswordHasher.Hash("dummy-password-for-timing-safety");
+
     public async Task<ProfileDto> RegisterAsync(RegisterRequest req)
     {
         var username = (req.Username ?? "").Trim();
@@ -22,8 +28,12 @@ public partial class AuthService(AppDbContext db, TokenService tokens)
             throw ApiException.BadRequest("Username phải dài 4–20 ký tự, chỉ gồm chữ cái không dấu và chữ số.");
         if (password.Length < 6)
             throw ApiException.BadRequest("Mật khẩu phải có ít nhất 6 ký tự.");
+        if (password.Length > 100)
+            throw ApiException.BadRequest("Mật khẩu tối đa 100 ký tự.");
         if (displayName.Length == 0)
             throw ApiException.BadRequest("DisplayName không được để trống.");
+        if (displayName.Length > 50)
+            throw ApiException.BadRequest("DisplayName tối đa 50 ký tự.");
 
         if (await db.Players.AnyAsync(p => p.Username == username))
             throw ApiException.Conflict("Username đã tồn tại.");
@@ -47,7 +57,11 @@ public partial class AuthService(AppDbContext db, TokenService tokens)
     {
         var username = (req.Username ?? "").Trim();
         var player = await db.Players.FirstOrDefaultAsync(p => p.Username == username);
-        if (player is null || !PasswordHasher.Verify(req.Password ?? "", player.PasswordHash))
+
+        // Always run one hash verification so a missing username cannot be told
+        // apart from a wrong password by response timing.
+        var passwordOk = PasswordHasher.Verify(req.Password ?? "", player?.PasswordHash ?? DummyHash);
+        if (player is null || !passwordOk)
             throw ApiException.Unauthorized("Tên đăng nhập hoặc mật khẩu không đúng.");
         if (player.IsLocked)
             throw ApiException.Forbidden("Tài khoản đã bị khóa.");

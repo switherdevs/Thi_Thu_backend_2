@@ -1,3 +1,4 @@
+using System.Data;
 using Gam106.Api.Common;
 using Gam106.Api.Contracts;
 using Gam106.Api.Data;
@@ -54,18 +55,24 @@ public class GuildService(AppDbContext db)
         if (name.Length > 50)
             throw ApiException.BadRequest("Tên bang tối đa 50 ký tự.");
 
-        await using var tx = await db.Database.BeginTransactionAsync();
+        // READ COMMITTED: each statement re-reads committed state, so the checks
+        // below cannot be satisfied by a stale pre-lock snapshot.
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
 
-        var actor = await db.Players.FirstAsync(p => p.PlayerId == player.PlayerId);
+        var actor = await db.Players.AsNoTracking().FirstAsync(p => p.PlayerId == player.PlayerId);
 
         if (await db.GuildMembers.AnyAsync(m => m.PlayerId == actor.PlayerId))
             throw ApiException.Conflict("Bạn đã có bang.");
         if (await db.Guilds.AnyAsync(g => g.GuildName == name))
             throw ApiException.Conflict("Tên bang đã tồn tại.");
-        if (actor.Gold < CreateCost)
-            throw ApiException.Conflict($"Không đủ Gold để tạo bang (cần {CreateCost}).");
 
-        actor.Gold -= CreateCost;
+        // Guarded atomic debit: concurrent creates by the same player can never
+        // both pass a read-then-write gold check and double-spend.
+        var debited = await db.Players
+            .Where(p => p.PlayerId == actor.PlayerId && p.Gold >= CreateCost)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Gold, p => p.Gold - CreateCost));
+        if (debited == 0)
+            throw ApiException.Conflict($"Không đủ Gold để tạo bang (cần {CreateCost}).");
 
         var guild = new Guild
         {
@@ -85,7 +92,17 @@ public class GuildService(AppDbContext db)
             ContributedGold = 0,
             JoinedAt = DateTime.UtcNow
         });
-        await db.SaveChangesAsync();
+        try
+        {
+            await db.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            // Unique key on GuildMember.PlayerId / Guild.GuildName: a concurrent
+            // request won the race, so report a business conflict instead of 500.
+            throw ApiException.Conflict("Bạn đã có bang.");
+        }
+
         await tx.CommitAsync();
 
         return new GuildDetailDto(guild.GuildId, guild.GuildName, guild.MaxMembers, guild.Treasury, guild.CreatedAt);
@@ -168,21 +185,33 @@ public class GuildService(AppDbContext db)
 
         await using var tx = await db.Database.BeginTransactionAsync();
 
-        var actor = await db.Players.FirstAsync(p => p.PlayerId == player.PlayerId);
-        var member = await db.GuildMembers.FirstOrDefaultAsync(m => m.PlayerId == actor.PlayerId)
-            ?? throw ApiException.Forbidden("Bạn không thuộc bang nào.");
-        var guild = await db.Guilds.FirstAsync(g => g.GuildId == member.GuildId);
+        var guildId = await RequireMembershipAsync(player);
 
-        if (amount > actor.Gold)
+        // Guarded atomic decrement: the WHERE clause means two concurrent requests
+        // can never both pass a "Gold >= amount" check and drive Gold negative.
+        var debited = await db.Players
+            .Where(p => p.PlayerId == player.PlayerId && p.Gold >= amount)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Gold, p => p.Gold - amount));
+
+        if (debited == 0)
             throw ApiException.Conflict("Số vàng góp vượt quá Gold hiện có.");
 
-        actor.Gold -= amount;
-        guild.Treasury += amount;
-        member.ContributedGold += amount;
-        await db.SaveChangesAsync();
+        // Increment in SQL so concurrent contributions accumulate instead of overwriting.
+        await db.Guilds.Where(g => g.GuildId == guildId)
+            .ExecuteUpdateAsync(s => s.SetProperty(g => g.Treasury, g => g.Treasury + amount));
+        await db.GuildMembers.Where(m => m.PlayerId == player.PlayerId)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.ContributedGold, m => m.ContributedGold + amount));
+
+        var gold = await db.Players.AsNoTracking()
+            .Where(p => p.PlayerId == player.PlayerId).Select(p => p.Gold).FirstAsync();
+        var treasury = await db.Guilds.AsNoTracking()
+            .Where(g => g.GuildId == guildId).Select(g => g.Treasury).FirstAsync();
+        var contributed = await db.GuildMembers.AsNoTracking()
+            .Where(m => m.PlayerId == player.PlayerId).Select(m => m.ContributedGold).FirstAsync();
+
         await tx.CommitAsync();
 
-        return new ContributeResultDto(actor.Gold, guild.Treasury, member.ContributedGold);
+        return new ContributeResultDto(gold, treasury, contributed);
     }
 
     public async Task LeaveAsync(Player player)
@@ -221,7 +250,10 @@ public class GuildService(AppDbContext db)
 
     public async Task ApproveAsync(Player player, int requestId)
     {
-        await using var tx = await db.Database.BeginTransactionAsync();
+        // READ COMMITTED: with MySQL's default REPEATABLE READ, the capacity count
+        // below would read a snapshot taken before LockGuildAsync() waited, so the
+        // check would still be stale after the lock is granted.
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
 
         var guildId = await RequireMembershipAsync(player);
         var request = await db.JoinRequests
@@ -231,7 +263,10 @@ public class GuildService(AppDbContext db)
         if (request.Status != RequestStatus.Pending)
             throw ApiException.Conflict("Đơn không ở trạng thái chờ duyệt.");
 
-        var guild = await db.Guilds.FirstAsync(g => g.GuildId == guildId);
+        // Row lock on the guild serialises concurrent approvals, so the capacity
+        // check below cannot be raced past MaxMembers.
+        await LockGuildAsync(guildId);
+        var guild = await db.Guilds.AsNoTracking().FirstAsync(g => g.GuildId == guildId);
         if (await db.GuildMembers.CountAsync(m => m.GuildId == guildId) >= guild.MaxMembers)
             throw ApiException.Conflict("Bang đã đủ người.");
         if (await db.GuildMembers.AnyAsync(m => m.PlayerId == request.PlayerId))
@@ -309,6 +344,10 @@ public class GuildService(AppDbContext db)
 
     public async Task PromoteAsync(Player player, int targetPlayerId)
     {
+        // READ COMMITTED so the officer count below is re-read after the guild row
+        // lock is granted instead of coming from a pre-lock REPEATABLE READ snapshot.
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
+
         var guildId = await RequireMembershipAsync(player);
         var target = await db.GuildMembers
             .FirstOrDefaultAsync(m => m.PlayerId == targetPlayerId && m.GuildId == guildId)
@@ -317,11 +356,15 @@ public class GuildService(AppDbContext db)
         if (target.Rank != Ranks.Member)
             throw ApiException.Conflict("Chỉ có thể thăng chức thành viên có chức vụ Member.");
 
+        // Lock the guild row so two concurrent promotions cannot both observe
+        // "2 officers" and push the guild to 4.
+        await LockGuildAsync(guildId);
         if (await db.GuildMembers.CountAsync(m => m.GuildId == guildId && m.Rank == Ranks.Officer) >= MaxOfficers)
             throw ApiException.Conflict($"Mỗi bang tối đa {MaxOfficers} Officer.");
 
         target.Rank = Ranks.Officer;
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
     }
 
     public async Task DemoteAsync(Player player, int targetPlayerId)
@@ -401,6 +444,14 @@ public class GuildService(AppDbContext db)
 
         return guildId ?? throw ApiException.Forbidden("Bạn không thuộc bang nào.");
     }
+
+    /// <summary>
+    /// Takes an exclusive row lock on the guild for the current transaction so
+    /// capacity/officer-count checks cannot be raced by concurrent requests.
+    /// </summary>
+    private async Task LockGuildAsync(int guildId) =>
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT `GuildId` FROM `Guild` WHERE `GuildId` = {guildId} FOR UPDATE");
 
     private static int RankOrder(string rank) => rank switch
     {

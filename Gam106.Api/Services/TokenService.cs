@@ -48,7 +48,9 @@ public class TokenService(IConfiguration config)
         {
             HttpOnly = true,
             SameSite = SameSiteMode.Lax,
-            Secure = false,
+            // true on HTTPS; allows plain-HTTP local dev without shipping a
+            // cookie that can be sniffed in production.
+            Secure = response.HttpContext.Request.IsHttps,
             Path = "/",
             Expires = DateTimeOffset.UtcNow.Add(Lifetime)
         });
