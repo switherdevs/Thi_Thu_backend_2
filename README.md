@@ -28,51 +28,60 @@ Cơ sở dữ liệu được tạo **hoàn toàn bằng Migration** (không dù
 
 ## 3. Cấu hình
 
-`Gam106.Api/appsettings.json` **không chứa secret nào** — hai giá trị nhạy cảm để trống có chủ đích:
-
-```json
-{
-  "ConnectionStrings": { "Default": "" },
-  "Jwt": { "Key": "" }
-}
-```
-
-Khi chạy, ứng dụng đọc thêm (theo thứ tự ưu tiên tăng dần):
-
-1. `appsettings.json`
-2. `appsettings.Local.json` — **đã bị `.gitignore` bỏ qua**, dùng cho máy dev
-3. **Biến môi trường** (`ConnectionStrings__Default`, `Jwt__Key`)
-4. **Tham số dòng lệnh** (`--ConnectionStrings:Default=...`)
-
-> 📝 Sửa `appsettings.Local.json` khi app đang chạy sẽ **có hiệu lực ngay** (hot reload),
-> không cần khởi động lại.
-
-Chọn **một** trong hai cách sau để cấu hình máy dev:
-
-**Cách A — biến môi trường (khuyến nghị):**
-
-```powershell
-$env:ConnectionStrings__Default = "Server=127.0.0.1;Port=3306;Database=Gam106Guild;User=<user>;Password=<password>;"
-$env:Jwt__Key = "<chuỗi ngẫu nhiên >= 32 ký tự>"
-```
-
-**Cách B — file local (không bao giờ commit):**
-
-Tạo `Gam106.Api/appsettings.Local.json`:
+`Gam106.Api/appsettings.json` **đã có sẵn cấu hình mẫu** để clone về là chạy được ngay:
 
 ```json
 {
   "ConnectionStrings": {
-    "Default": "Server=127.0.0.1;Port=3306;Database=Gam106Guild;User=<user>;Password=<password>;"
+    "Default": "Server=127.0.0.1;Port=3306;Database=Gam106Guild;User=gam106;Password=123456;"
   },
-  "Jwt": { "Key": "<chuỗi ngẫu nhiên >= 32 ký tự>" }
+  "Jwt": { "Key": "gam106-sample-signing-key-for-local-exam-only-0123456789" }
 }
 ```
 
-> 🔒 Nếu để trống cả hai, ứng dụng **dừng ngay khi khởi động** kèm thông báo tiếng Việt
-> chỉ rõ cần đặt `ConnectionStrings__Default` và `Jwt__Key` — không chạy với cấu hình rỗng.
->
-> 📌 **Cổng MySQL:** đổi `Port=` cho khớp MySQL trên máy bạn (mặc định 3306).
+> ⚠️ Đây là **tài khoản MySQL mẫu và khóa ký JWT mẫu dùng cho bài thi trên máy cá nhân** —
+> không phải secret thật, đúng như quy ước của môn. Khi làm dự án thật thì phải chuyển
+> các giá trị này sang biến môi trường (xem mục 3.2 bên dưới).
+
+### 3.1. Chạy lần đầu
+
+Chỉ cần **một** bước: đảm bảo MySQL có database rỗng và tài khoản mẫu (hoặc sửa chuỗi kết nối):
+
+```sql
+CREATE DATABASE Gam106Guild CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'gam106'@'127.0.0.1' IDENTIFIED BY '123456';
+GRANT ALL PRIVILEGES ON Gam106Guild.* TO 'gam106'@'127.0.0.1';
+FLUSH PRIVILEGES;
+```
+
+Rồi chạy:
+
+```powershell
+dotnet run --project Gam106.Api --urls http://localhost:5080
+```
+
+Ứng dụng **tự chạy Migration** và **tự tạo dữ liệu mẫu** khi bảng còn trống
+(`Program.cs:153-154`) — không cần lệnh `--seed` riêng, không cần đặt biến môi trường.
+
+> 📌 **Cổng MySQL:** mặc định trong repo là `3306`. Nếu MySQL của bạn chạy cổng khác
+> (ví dụ `3307`), chỉ cần sửa `Port=` trong `appsettings.json`.
+
+### 3.2. Ghi đè khi triển khai thật
+
+Thứ tự ưu tiên tăng dần:
+
+1. `appsettings.json` (cấu hình mẫu trong repo)
+2. `appsettings.Local.json` — **đã bị `.gitignore` bỏ qua**, dùng cho máy dev
+3. **Biến môi trường** (`ConnectionStrings__Default`, `Jwt__Key`)
+4. **Tham số dòng lệnh** (`--ConnectionStrings:Default=...`)
+
+```powershell
+$env:ConnectionStrings__Default = "Server=...;Port=...;Database=Gam106Guild;User=...;Password=...;"
+$env:Jwt__Key = "<chuỗi ngẫu nhiên >= 32 ký tự>"
+```
+
+> 🔒 Nếu cấu hình bị xóa trắng ở cả bốn nguồn, ứng dụng **dừng ngay khi khởi động** kèm
+> thông báo tiếng Việt chỉ rõ cần đặt `ConnectionStrings__Default` và `Jwt__Key`.
 
 Trước khi chạy lần đầu, tạo database rỗng (schema do migration sinh ra, **không tạo bảng tay**):
 
