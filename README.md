@@ -28,27 +28,48 @@ Cơ sở dữ liệu được tạo **hoàn toàn bằng Migration** (không dù
 
 ## 3. Cấu hình
 
-Toàn bộ cấu hình nằm trong `Gam106.Api/appsettings.json`:
+`Gam106.Api/appsettings.json` **không chứa secret nào** — hai giá trị nhạy cảm để trống có chủ đích:
+
+```json
+{
+  "ConnectionStrings": { "Default": "" },
+  "Jwt": { "Key": "" }
+}
+```
+
+Khi chạy, ứng dụng đọc thêm (theo thứ tự ưu tiên tăng dần):
+
+1. `appsettings.json`
+2. `appsettings.Local.json` — **đã bị `.gitignore` bỏ qua**, dùng cho máy dev
+3. **Biến môi trường** (`ConnectionStrings__Default`, `Jwt__Key`)
+4. Tham số dòng lệnh
+
+Chọn **một** trong hai cách sau để cấu hình máy dev:
+
+**Cách A — biến môi trường (khuyến nghị):**
+
+```powershell
+$env:ConnectionStrings__Default = "Server=127.0.0.1;Port=3306;Database=Gam106Guild;User=<user>;Password=<password>;"
+$env:Jwt__Key = "<chuỗi ngẫu nhiên >= 32 ký tự>"
+```
+
+**Cách B — file local (không bao giờ commit):**
+
+Tạo `Gam106.Api/appsettings.Local.json`:
 
 ```json
 {
   "ConnectionStrings": {
-    "Default": "Server=127.0.0.1;Port=3307;Database=Gam106Guild;User=gam106_dev;Password=CHANGE_ME;"
+    "Default": "Server=127.0.0.1;Port=3306;Database=Gam106Guild;User=<user>;Password=<password>;"
   },
-  "Jwt": { "Key": "CHANGE_ME_32_CHARS_MINIMUM_SIGNING_KEY" }
+  "Jwt": { "Key": "<chuỗi ngẫu nhiên >= 32 ký tự>" }
 }
 ```
 
-> 📌 **Cổng MySQL:** giá trị mặc định trong repo là `3307` (instance dev riêng của máy tác giả).
-> Nếu MySQL của bạn chạy cổng mặc định `3306`, chỉ cần sửa `Port=3306` trong `appsettings.json`
-> hoặc override bằng biến môi trường như hướng dẫn bên dưới.
-
-> ⚠️ **Giá trị trong repo chỉ dùng cho môi trường dev.** Đây là connection string và khóa ký JWT mẫu, **không phải secret thật**. Khi triển khai thật, hãy override bằng biến môi trường (không sửa file và không commit):
+> 🔒 Nếu để trống cả hai, ứng dụng **dừng ngay khi khởi động** kèm thông báo tiếng Việt
+> chỉ rõ cần đặt `ConnectionStrings__Default` và `Jwt__Key` — không chạy với cấu hình rỗng.
 >
-> ```powershell
-> $env:ConnectionStrings__Default = "Server=...;Port=...;Database=Gam106Guild;User=...;Password=...;"
-> $env:Jwt__Key = "<chuỗi ngẫu nhiên >= 32 ký tự>"
-> ```
+> 📌 **Cổng MySQL:** đổi `Port=` cho khớp MySQL trên máy bạn (mặc định 3306).
 
 Trước khi chạy lần đầu, tạo database rỗng (schema do migration sinh ra, **không tạo bảng tay**):
 

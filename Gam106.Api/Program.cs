@@ -13,6 +13,13 @@ using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Local, git-ignored override for real credentials (appsettings.Local.json is in .gitignore).
+// Re-adding the environment variables afterwards keeps their usual precedence, so
+//   appsettings.json  <  appsettings.Local.json  <  environment variables  <  command line.
+builder.Configuration
+    .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false)
+    .AddEnvironmentVariables();
+
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -51,8 +58,18 @@ builder.Services.AddControllers()
 });
 
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseMySQL(builder.Configuration.GetConnectionString("Default")
-        ?? throw new InvalidOperationException("Thiếu cấu hình ConnectionStrings:Default.")));
+{
+    var connectionString = builder.Configuration.GetConnectionString("Default");
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        throw new InvalidOperationException(
+            "Thiếu cấu hình ConnectionStrings:Default. Hãy đặt biến môi trường " +
+            "ConnectionStrings__Default hoặc tạo Gam106.Api/appsettings.Local.json " +
+            "(đã được .gitignore bỏ qua) — xem README mục 3.");
+    }
+
+    options.UseMySQL(connectionString);
+});
 
 builder.Services.AddScoped<CurrentUser>();
 builder.Services.AddScoped<TokenService>();
@@ -60,8 +77,13 @@ builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<GuildService>();
 builder.Services.AddScoped<AdminService>();
 
-var jwtKey = builder.Configuration["Jwt:Key"]
-    ?? throw new InvalidOperationException("Thiếu cấu hình Jwt:Key.");
+var jwtKey = builder.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
+{
+    throw new InvalidOperationException(
+        "Thiếu cấu hình Jwt:Key (cần tối thiểu 32 ký tự cho HMAC-SHA256). Hãy đặt biến môi " +
+        "trường Jwt__Key hoặc tạo Gam106.Api/appsettings.Local.json — xem README mục 3.");
+}
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
