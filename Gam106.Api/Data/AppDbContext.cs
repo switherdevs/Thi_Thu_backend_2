@@ -39,7 +39,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
         b.Entity<GuildMember>(e =>
         {
-            e.ToTable("GuildMember", t => t.HasCheckConstraint("CK_GuildMember_ContributedGold", "`ContributedGold` >= 0"));
+            e.ToTable("GuildMember",
+                t => t.HasCheckConstraint("CK_GuildMember_ContributedGold", "`ContributedGold` >= 0"));
             e.HasKey(x => x.PlayerId);
             e.HasOne(x => x.Player).WithOne(p => p.Membership)
                 .HasForeignKey<GuildMember>(x => x.PlayerId).OnDelete(DeleteBehavior.Cascade);

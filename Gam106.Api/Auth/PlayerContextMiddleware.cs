@@ -33,7 +33,6 @@ public class PlayerContextMiddleware(RequestDelegate next)
             if (player.IsLocked) throw ApiException.Forbidden("Tài khoản đã bị khóa.");
 
             currentUser.Player = player;
-            currentUser.SessionId = sessionId;
         }
 
         await next(context);

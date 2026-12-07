@@ -71,7 +71,13 @@ public static class DataSeeder
 
         // p8, p10, p11 stay guild-less. Requests cover all three statuses.
         db.JoinRequests.AddRange(
-            new JoinRequest { PlayerId = p8.PlayerId, GuildId = guildA.GuildId, Status = RequestStatus.Pending, CreatedAt = now },
+            new JoinRequest
+            {
+                PlayerId = p8.PlayerId,
+                GuildId = guildA.GuildId,
+                Status = RequestStatus.Pending,
+                CreatedAt = now
+            },
             new JoinRequest
             {
                 PlayerId = p9.PlayerId, GuildId = guildB.GuildId, Status = RequestStatus.Accepted,

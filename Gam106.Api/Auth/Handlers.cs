@@ -15,10 +15,15 @@ public class AdminHandler(CurrentUser currentUser) : AuthorizationHandler<AdminR
     }
 }
 
-/// <summary>Guild rank is read from GuildMember at call time, so demotion/kick/transfer take effect immediately.</summary>
-public class GuildRankHandler(CurrentUser currentUser, AppDbContext db) : AuthorizationHandler<GuildRankRequirement>
+/// <summary>
+/// Guild rank is read from GuildMember at call time, so demotion/kick/transfer take effect immediately.
+/// </summary>
+public class GuildRankHandler(CurrentUser currentUser, AppDbContext db)
+    : AuthorizationHandler<GuildRankRequirement>
 {
-    protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, GuildRankRequirement requirement)
+    protected override async Task HandleRequirementAsync(
+        AuthorizationHandlerContext context,
+        GuildRankRequirement requirement)
     {
         if (currentUser.Player is null) return;
 

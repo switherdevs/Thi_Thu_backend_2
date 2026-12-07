@@ -3,6 +3,7 @@ using System.Text.Json;
 using Gam106.Api.Auth;
 using Gam106.Api.Common;
 using Gam106.Api.Data;
+using Gam106.Api.Data.Entities;
 using Gam106.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -116,9 +117,12 @@ builder.Services
 
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy(Policies.Admin, p => p.Requirements.Add(new AdminRequirement()))
-    .AddPolicy(Policies.GuildMember, p => p.Requirements.Add(new GuildRankRequirement([Gam106.Api.Data.Entities.Ranks.Leader, Gam106.Api.Data.Entities.Ranks.Officer, Gam106.Api.Data.Entities.Ranks.Member])))
-    .AddPolicy(Policies.GuildOfficer, p => p.Requirements.Add(new GuildRankRequirement([Gam106.Api.Data.Entities.Ranks.Leader, Gam106.Api.Data.Entities.Ranks.Officer])))
-    .AddPolicy(Policies.GuildLeader, p => p.Requirements.Add(new GuildRankRequirement([Gam106.Api.Data.Entities.Ranks.Leader])));
+    .AddPolicy(Policies.GuildMember, p => p.Requirements.Add(
+        new GuildRankRequirement([Ranks.Leader, Ranks.Officer, Ranks.Member])))
+    .AddPolicy(Policies.GuildOfficer, p => p.Requirements.Add(
+        new GuildRankRequirement([Ranks.Leader, Ranks.Officer])))
+    .AddPolicy(Policies.GuildLeader, p => p.Requirements.Add(
+        new GuildRankRequirement([Ranks.Leader])));
 
 builder.Services.AddScoped<IAuthorizationHandler, AdminHandler>();
 builder.Services.AddScoped<IAuthorizationHandler, GuildRankHandler>();

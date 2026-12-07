@@ -83,7 +83,9 @@ public class MyGuildController(GuildService guilds) : ControllerBase
 
     [HttpPost("transfer-leader")]
     [Authorize(Policy = Policies.GuildLeader)]
-    public async Task<IActionResult> TransferLeader([FromBody] TransferLeaderRequest req, [FromServices] CurrentUser currentUser)
+    public async Task<IActionResult> TransferLeader(
+        [FromBody] TransferLeaderRequest req,
+        [FromServices] CurrentUser currentUser)
     {
         await guilds.TransferLeaderAsync(currentUser.Player!, req);
         return NoContent();

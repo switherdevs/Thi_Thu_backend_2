@@ -25,7 +25,8 @@ public partial class AuthService(AppDbContext db, TokenService tokens)
         var displayName = (req.DisplayName ?? "").Trim();
 
         if (!UsernamePattern().IsMatch(username))
-            throw ApiException.BadRequest("Username phải dài 4–20 ký tự, chỉ gồm chữ cái không dấu và chữ số.");
+            throw ApiException.BadRequest(
+                "Username phải dài 4–20 ký tự, chỉ gồm chữ cái không dấu và chữ số.");
         if (password.Length < 6)
             throw ApiException.BadRequest("Mật khẩu phải có ít nhất 6 ký tự.");
         if (password.Length > 100)

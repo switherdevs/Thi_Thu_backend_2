@@ -6,7 +6,6 @@ namespace Gam106.Api.Auth;
 public class CurrentUser
 {
     public Player? Player { get; set; }
-    public int SessionId { get; set; }
 }
 
 public static class Policies
