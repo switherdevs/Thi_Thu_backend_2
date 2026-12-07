@@ -1,4 +1,4 @@
-# GAM106 — Đề thi thử 2: Hệ thống quản lý Bang hội (Guild Management Web API)
+# Hệ thống quản lý Bang hội (Guild Management Web API)
 
 Web API quản lý bang hội của game online, xây dựng bằng **ASP.NET Core (C#) + Entity Framework Core + MySQL**.
 Cơ sở dữ liệu được tạo **hoàn toàn bằng Migration** (không dùng `EnsureCreated`, không dùng InMemory/SQLite).
