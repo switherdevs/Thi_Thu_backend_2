@@ -75,6 +75,11 @@ builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseMySQL(connectionString);
 });
 
+// Một instance cho mỗi tiến trình server: token phát hành trước khi restart mang
+// claim "srv" cũ nên bị từ chối 401 sau khi backend khởi động lại.
+var serverIdentity = new ServerIdentity();
+builder.Services.AddSingleton(serverIdentity);
+
 builder.Services.AddScoped<CurrentUser>();
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<AuthService>();
@@ -88,6 +93,11 @@ if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
         "Thiếu cấu hình Jwt:Key (cần tối thiểu 32 ký tự cho HMAC-SHA256). Hãy đặt biến môi " +
         "trường Jwt__Key hoặc tạo Gam106.Api/appsettings.Local.json — xem README mục 3.");
 }
+
+// Bọc/giải bọc giá trị cookie xác thực (AES-256-GCM, khoá dẫn xuất từ Jwt:Key).
+// Singleton vì khoá chỉ dẫn xuất một lần và đối tượng không giữ trạng thái.
+var cookieProtector = new AuthCookieProtector(builder.Configuration);
+builder.Services.AddSingleton(cookieProtector);
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -106,9 +116,13 @@ builder.Services
         options.Events = new JwtBearerEvents
         {
             // JWT lives only in the HttpOnly cookie, never in the Authorization header.
+            // Giá trị cookie là bản ĐÃ BỌC (AES-256-GCM), không phải JWT thô: phải giải
+            // bọc trước khi đưa cho JwtBearer validate. Giá trị không giải bọc được
+            // (rác, bị sửa, hoặc JWT thô do client tự đặt) -> NoResult() => 401.
             OnMessageReceived = context =>
             {
-                if (context.Request.Cookies.TryGetValue(TokenService.CookieName, out var token))
+                if (context.Request.Cookies.TryGetValue(TokenService.CookieName, out var cookieValue)
+                    && cookieProtector.TryUnwrap(cookieValue, out var token))
                 {
                     context.Token = token;
                 }
@@ -118,6 +132,20 @@ builder.Services
                     // reading the Authorization header, so a client could bypass the
                     // HttpOnly-cookie-only design by sending a hand-crafted bearer token.
                     context.NoResult();
+                }
+                return Task.CompletedTask;
+            },
+
+            // Token phát hành bởi tiến trình server trước đó (trước khi restart) mang
+            // claim "srv" khác giá trị hiện tại -> từ chối ngay ở tầng xác thực, nên
+            // request được coi là CHƯA đăng nhập: API [Authorize] trả 401, còn endpoint
+            // [AllowAnonymous] như /api/auth/login vẫn dùng được để đăng nhập lại.
+            OnTokenValidated = context =>
+            {
+                var tokenServer = context.Principal?.FindFirst(ServerIdentity.ClaimType)?.Value;
+                if (!string.Equals(tokenServer, serverIdentity.Id, StringComparison.Ordinal))
+                {
+                    context.Fail("Phiên đăng nhập đã hết hiệu lực.");
                 }
                 return Task.CompletedTask;
             }
@@ -141,11 +169,14 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo { Title = "GAM106 — Guild Management API", Version = "v1" });
+
+    // Tên cookie xác thực bị che trong tài liệu công khai: swagger.json không được
+    // để lộ định danh ứng dụng. Dùng "****" thay vì tên thật.
     options.AddSecurityDefinition("cookieAuth", new OpenApiSecurityScheme
     {
         Type = SecuritySchemeType.ApiKey,
         In = ParameterLocation.Cookie,
-        Name = TokenService.CookieName,
+        Name = AuthCookie.MaskedName,
         Description = "Đăng nhập qua /api/auth/login; cookie HttpOnly được gửi tự động."
     });
     options.AddSecurityRequirement(doc => new OpenApiSecurityRequirement
@@ -161,6 +192,24 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.MigrateAsync();
     await DataSeeder.SeedAsync(db);
+
+    // Phiên không được sống sót qua lần khởi động lại backend: đánh dấu revoked
+    // mọi session còn hiệu lực của tiến trình trước. Kết hợp với claim "srv"
+    // (ServerIdentity) để chặn ở 2 lớp: DB + token.
+    //
+    // Giả định: một tiến trình app cho mỗi database (đúng với đề bài chạy local).
+    // Nếu chạy nhiều instance song song trên cùng DB, mỗi lần một instance khởi
+    // động sẽ thu hồi phiên của các instance khác — khi đó cần thu hẹp phạm vi
+    // (ví dụ chỉ thu hồi session có CreatedAt < serverIdentity.StartedAt).
+    var now = DateTime.UtcNow;
+    var revokedCount = await db.Sessions
+        .Where(s => s.RevokedAt == null)
+        .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now));
+    if (revokedCount > 0)
+    {
+        app.Logger.LogInformation(
+            "Đã thu hồi {Count} phiên đăng nhập còn hiệu lực từ lần chạy trước.", revokedCount);
+    }
 }
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();

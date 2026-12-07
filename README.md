@@ -196,6 +196,8 @@ Mọi lỗi trả về `application/json` dạng:
 
 Cookie đăng nhập được trình duyệt gửi tự động sau khi gọi `/api/auth/login`, nên chỉ cần login một lần rồi gọi các API còn lại.
 
+> **Lưu ý:** dừng rồi chạy lại backend thì mọi phiên cũ hết hiệu lực — các request sau đó trả `401` và bạn cần đăng nhập lại. Đây là hành vi có chủ đích (xem mục 10).
+
 1. **Đăng nhập:** `POST /api/auth/login` → `{ "username": "player01", "password": "Abc@123" }`
 2. **Xem hồ sơ:** `GET /api/account/profile`
 3. **Danh sách bang hội:** `GET /api/guilds?page=1&pageSize=10&search=rồng`
@@ -232,7 +234,10 @@ Gam106.Api/
 
 - **Không trả entity ra ngoài:** mọi response đều là DTO, không có `PasswordHash`.
 - **JWT chỉ nằm trong cookie `HttpOnly`**, không trả token trong body → chống đọc token bằng JavaScript.
+- **Tên cookie được che (masked):** tên cookie xác thực được dẫn xuất lúc chạy bằng SHA-256 từ một seed nội bộ (xem `Auth/AuthCookie.cs`) nên định danh ứng dụng không xuất hiện trong header `Set-Cookie`, DevTools, `swagger.json` hay log. Trong tài liệu công khai, `securityScheme.name` hiển thị `****`. Giá trị token vẫn không bao giờ nằm trong body.
+- **Giá trị cookie được bọc (opaque):** `HttpOnly` chỉ chặn JavaScript đọc cookie (`document.cookie`); DevTools → Application → Cookies **luôn** hiển thị nguyên byte giá trị mà server đặt xuống. Vì vậy giá trị lưu trong cookie được mã hoá **AES-256-GCM** trước khi gửi đi (xem `Auth/AuthCookieProtector.cs`), có dạng `v1.` + base64url(nonce 12 ‖ ciphertext ‖ tag 16), khoá dẫn xuất HKDF-SHA256 từ `Jwt:Key` (không thêm cấu hình mới). Nhờ đó DevTools chỉ thấy một chuỗi rỗng nghĩa, không phải JWT đọc được. Nonce ngẫu nhiên mỗi lần ghi ⇒ hai lần đăng nhập cho hai giá trị khác nhau. **Không có nhánh "dùng thẳng giá trị làm token"**: giá trị không đúng tiền tố `v1.` hoặc không giải bọc được đều bị coi là chưa đăng nhập (`401`), nên client tự đặt JWT thô vào cookie cũng bị từ chối (fail closed). Đổi `Jwt:Key` sẽ làm mọi cookie cũ vô hiệu.
 - **Bảng `Session`** cho phép thu hồi phiên tức thì khi logout / đổi mật khẩu / khóa tài khoản.
+- **Phiên không sống sót qua lần khởi động lại backend:** mỗi tiến trình sinh một `ServerIdentity` ngẫu nhiên, nhúng vào JWT qua claim `srv`; token phát hành trước khi restart mang `srv` cũ nên bị từ chối `401`. Đồng thời lúc khởi động, mọi `Session` còn hiệu lực của lần chạy trước bị đánh dấu `RevokedAt` (chặn ở 2 lớp: token + DB).
 - **Role và Rank luôn đọc lại từ DB** ở mỗi request, không tin claim trong token → demote/kick/transfer/khóa có hiệu lực ngay.
 - **Transaction** cho các nghiệp vụ nhiều bước: tạo bang, góp vàng, giải tán bang.
 - **Ràng buộc dữ liệu** ở tầng DB: `UNIQUE` (Username, GuildName, PlayerId trong GuildMember), `CHECK` (Gold/Treasury/ContributedGold >= 0), khóa ngoại, collation `utf8mb4_unicode_ci` để so sánh không phân biệt hoa thường.

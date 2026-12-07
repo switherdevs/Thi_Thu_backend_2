@@ -8,10 +8,19 @@ namespace Gam106.Api.Auth;
 /// <summary>
 /// Loads the session and player from the DB for every authenticated request.
 /// Session revoked/expired -> 401, locked account -> 403.
+/// <para>
+/// Token phát hành bởi một tiến trình server trước đó (sau khi backend restart) mang
+/// claim <c>srv</c> khác với <see cref="ServerIdentity.Id"/> hiện tại nên bị từ chối
+/// 401 — phiên không thể sống sót qua lần khởi động lại.
+/// </para>
 /// </summary>
 public class PlayerContextMiddleware(RequestDelegate next)
 {
-    public async Task InvokeAsync(HttpContext context, AppDbContext db, CurrentUser currentUser)
+    public async Task InvokeAsync(
+        HttpContext context,
+        AppDbContext db,
+        CurrentUser currentUser,
+        ServerIdentity server)
     {
         if (context.User.Identity?.IsAuthenticated == true)
         {
@@ -20,6 +29,11 @@ public class PlayerContextMiddleware(RequestDelegate next)
 
             if (!int.TryParse(sub, out var playerId) || !int.TryParse(jti, out var sessionId))
                 throw ApiException.Unauthorized("Phiên đăng nhập không hợp lệ.");
+
+            // Token phát hành trước lần khởi động backend hiện tại -> vô hiệu.
+            var tokenServer = context.User.FindFirst(ServerIdentity.ClaimType)?.Value;
+            if (!string.Equals(tokenServer, server.Id, StringComparison.Ordinal))
+                throw ApiException.Unauthorized("Phiên đăng nhập đã hết hiệu lực.");
 
             var session = await db.Sessions.AsNoTracking()
                 .FirstOrDefaultAsync(s => s.SessionId == sessionId && s.PlayerId == playerId);

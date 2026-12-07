@@ -1,15 +1,25 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using Gam106.Api.Auth;
 using Gam106.Api.Data;
 using Gam106.Api.Data.Entities;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Gam106.Api.Services;
 
-public class TokenService(IConfiguration config)
+public class TokenService(
+    IConfiguration config,
+    ServerIdentity server,
+    AuthCookieProtector cookieProtector)
 {
-    public const string CookieName = "gam106_auth";
+    /// <summary>
+    /// Tên cookie xác thực. Không còn là literal (tên cũ) trong mã nguồn —
+    /// xem <see cref="AuthCookie"/>; giá trị được dẫn xuất lúc chạy nên định danh
+    /// ứng dụng không xuất hiện trong <c>Set-Cookie</c>, DevTools, Swagger hay log.
+    /// </summary>
+    public static string CookieName => AuthCookie.Name;
+
     private static readonly TimeSpan Lifetime = TimeSpan.FromHours(8);
 
     public string CreateToken(Player player, int sessionId)
@@ -22,7 +32,10 @@ public class TokenService(IConfiguration config)
             [
                 new Claim("sub", player.PlayerId.ToString()),
                 new Claim("jti", sessionId.ToString()),
-                new Claim("name", player.Username)
+                new Claim("name", player.Username),
+                // Dấu nhận dạng tiến trình: token phát hành trước khi restart mang giá trị
+                // cũ nên bị từ chối 401 sau khi backend khởi động lại.
+                new Claim(ServerIdentity.ClaimType, server.Id)
             ],
             expires: DateTime.UtcNow.Add(Lifetime),
             signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
@@ -43,8 +56,13 @@ public class TokenService(IConfiguration config)
         return CreateToken(player, session.SessionId);
     }
 
+    /// <summary>
+    /// Ghi token vào cookie HttpOnly. Giá trị được <b>bọc mã hoá</b> bằng
+    /// <see cref="AuthCookieProtector"/> nên DevTools chỉ thấy một chuỗi <c>v1.</c> +
+    /// base64url không đọc được, không phải JWT.
+    /// </summary>
     public void AppendCookie(HttpResponse response, string token) =>
-        response.Cookies.Append(CookieName, token, new CookieOptions
+        response.Cookies.Append(CookieName, cookieProtector.Wrap(token), new CookieOptions
         {
             HttpOnly = true,
             SameSite = SameSiteMode.Lax,
