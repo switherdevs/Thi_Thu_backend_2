@@ -109,7 +109,16 @@ builder.Services
             OnMessageReceived = context =>
             {
                 if (context.Request.Cookies.TryGetValue(TokenService.CookieName, out var token))
+                {
                     context.Token = token;
+                }
+                else
+                {
+                    // No cookie -> stop here. Without this, JwtBearerHandler falls back to
+                    // reading the Authorization header, so a client could bypass the
+                    // HttpOnly-cookie-only design by sending a hand-crafted bearer token.
+                    context.NoResult();
+                }
                 return Task.CompletedTask;
             }
         };
